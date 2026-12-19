@@ -1,0 +1,20 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+.vite/
+
+# Environment secrets
+.env*
+!.env.example
+!.env.*.example
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Prisma generated artifacts & uploaded user media
+backend/src/generated/
+backend/uploads/

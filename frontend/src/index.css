@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Inter", "Noto Sans Ethiopic", "Ebrima", "Nyala", system-ui, -apple-system, sans-serif;
+  --color-forest-950: #0D1F17;
+  --color-forest-900: #132A1F;
+  --color-forest-800: #1B4332;
+  --color-forest-700: #2D6A4F;
+  --color-forest-600: #40916C;
+  --color-forest-100: #D8F3DC;
+  --color-forest-50: #EEF7F0;
+  --color-ochre-600: #B45309;
+  --color-ochre-500: #D97706;
+  --color-ochre-100: #FEF3C7;
+  --color-earth-canvas: #F6F7F4;
+  --color-earth-border: #E2E6DC;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--color-earth-canvas);
+    color: #17211B;
+  }
+}
+
+/* Custom subtle scrollbars for desktop sidebar & data tables */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(45, 106, 79, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(45, 106, 79, 0.45);
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  table {
+    page-break-inside: auto;
+  }
+
+  tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+}

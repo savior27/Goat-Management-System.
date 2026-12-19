@@ -1,0 +1,34 @@
+import { Router } from 'express';
+import { authRouter } from '../modules/auth/auth.routes.js';
+import { birthsRouter } from '../modules/births/births.routes.js';
+import { breedingRouter } from '../modules/breeding/breeding.routes.js';
+import { dashboardRouter } from '../modules/dashboard/dashboard.routes.js';
+import { financeRouter } from '../modules/finance/finance.routes.js';
+import { goatsRouter } from '../modules/goats/goats.routes.js';
+import { healthRouter } from '../modules/health/health.routes.js';
+import { notificationsRouter } from '../modules/notifications/notifications.routes.js';
+import { nutritionRouter } from '../modules/nutrition/nutrition.routes.js';
+import { pregnancyRouter } from '../modules/pregnancy/pregnancy.routes.js';
+import { registryRouter } from '../modules/registry/registry.routes.js';
+import { reportsRouter } from '../modules/reports/reports.routes.js';
+import { settingsRouter } from '../modules/settings/settings.routes.js';
+import { syncRouter } from '../modules/sync/sync.routes.js';
+import { veterinaryRouter } from '../modules/veterinary/veterinary.routes.js';
+
+export const apiRouter = Router();
+
+apiRouter.use('/health', healthRouter);
+apiRouter.use('/auth', authRouter);
+apiRouter.use('/dashboard', dashboardRouter);
+apiRouter.use('/goats', goatsRouter);
+apiRouter.use('/breeding', breedingRouter);
+apiRouter.use('/pregnancy', pregnancyRouter);
+apiRouter.use('/births', birthsRouter);
+apiRouter.use('/veterinary', veterinaryRouter);
+apiRouter.use('/nutrition', nutritionRouter);
+apiRouter.use('/finance', financeRouter);
+apiRouter.use('/reports', reportsRouter);
+apiRouter.use('/notifications', notificationsRouter);
+apiRouter.use('/settings', settingsRouter);
+apiRouter.use('/sync', syncRouter);
+apiRouter.use('/modules', registryRouter);

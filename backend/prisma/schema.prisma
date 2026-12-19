@@ -1,0 +1,968 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// Core Platform & Auth Enums
+// ============================================================================
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  VETERINARIAN
+  ATTENDANT
+}
+
+enum Language {
+  EN
+  AM
+}
+
+enum SyncOperationStatus {
+  PENDING
+  APPLIED
+  CONFLICT
+  FAILED
+}
+
+// ============================================================================
+// Livestock, Reproduction, Veterinary, Nutrition & Finance Enums
+// ============================================================================
+
+enum GoatSex {
+  FEMALE
+  MALE
+  CASTRATED
+  UNKNOWN
+}
+
+enum AcquisitionSource {
+  BORN_ON_FARM
+  PURCHASED
+  GIFT
+  EXCHANGE
+  GOVERNMENT_PROGRAM
+  UNKNOWN
+}
+
+enum GoatStatus {
+  ACTIVE
+  PREGNANT
+  LACTATING
+  SICK
+  QUARANTINE
+  SOLD
+  DECEASED
+  MISSING
+  CULLED
+}
+
+enum BreedingMethod {
+  NATURAL
+  ARTIFICIAL_INSEMINATION
+  SYNCHRONIZED
+}
+
+enum BreedingOutcome {
+  PENDING
+  CONCEIVED
+  NOT_CONCEIVED
+  UNKNOWN
+}
+
+enum PregnancyCheckMethod {
+  ULTRASOUND
+  PALPATION
+  BLOOD_TEST
+  OBSERVATION
+  UNKNOWN
+}
+
+enum PregnancyStatus {
+  SUSPECTED
+  CONFIRMED
+  NOT_PREGNANT
+  MISCARRIED
+  COMPLETED
+}
+
+enum BirthType {
+  SINGLE
+  TWINS
+  TRIPLETS
+  QUADRUPLETS
+  OTHER
+}
+
+enum DeliveryType {
+  NORMAL
+  ASSISTED
+  CAESAREAN
+}
+
+enum KidBirthStatus {
+  ALIVE
+  STILLBORN
+  DIED_NEONATAL
+}
+
+enum HealthSeverity {
+  LOW
+  MODERATE
+  HIGH
+  CRITICAL
+}
+
+enum HealthCaseStatus {
+  OPEN
+  UNDER_TREATMENT
+  RECOVERED
+  CHRONIC
+  FATAL
+}
+
+enum AdministrationRoute {
+  ORAL
+  INTRAMUSCULAR
+  SUBCUTANEOUS
+  TOPICAL
+  INTRAVENOUS
+  INTRAUTERINE
+  OTHER
+}
+
+enum WeightMethod {
+  DIGITAL_SCALE
+  SPRING_SCALE
+  HEART_GIRTH_TAPE
+  ESTIMATED
+}
+
+enum DeathCauseCategory {
+  DISEASE
+  PARASITE
+  PREDATOR
+  BIRTHING_COMPLICATION
+  ACCIDENT
+  NUTRITIONAL
+  AGE
+  UNKNOWN
+  OTHER
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum TransactionCategory {
+  GOAT_SALE
+  KID_SALE
+  MILK_SALE
+  MANURE_SALE
+  GOAT_PURCHASE
+  FEED
+  MEDICINE
+  VETERINARY
+  VACCINE
+  DEWORMER
+  CONSTRUCTION
+  LABOR
+  EQUIPMENT
+  INFRASTRUCTURE
+  TRANSPORT
+  OTHER
+}
+
+enum FinancialClassification {
+  OPERATING_INCOME
+  CASH_EXPENSE
+  INVESTMENT
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  MOBILE_MONEY
+  CREDIT
+  OTHER
+}
+
+enum ReminderCategory {
+  VACCINATION
+  DEWORMING
+  PREGNANCY_CHECK
+  EXPECTED_KIDDING
+  WEANING
+  HEALTH_FOLLOWUP
+  WITHDRAWAL_END
+  FEED_RESTOCK
+  GENERAL
+}
+
+enum ReminderPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum ReminderStatus {
+  PENDING
+  COMPLETED
+  OVERDUE
+  DISMISSED
+}
+
+enum NotificationAlertType {
+  EXPECTED_DELIVERY
+  UPCOMING_VACCINATION
+  UPCOMING_DEWORMING
+  SCHEDULED_HEALTH_EXAM
+  MISSED_TREATMENT_FOLLOWUP
+  UNUSUAL_WEIGHT_LOSS
+  SICK_GOAT
+  PREGNANCY_COMPLICATION
+  NEWBORN_MONITORING
+}
+
+enum NotificationStatus {
+  ACTIVE
+  RESOLVED
+}
+
+// ============================================================================
+// System Administration, Settings & Offline Sync
+// ============================================================================
+
+model User {
+  id            String    @id @default(cuid())
+  fullName      String
+  email         String    @unique
+  phone         String?
+  passwordHash  String
+  role          UserRole  @default(ATTENDANT)
+  preferredLang Language  @default(EN)
+  isActive      Boolean   @default(true)
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  uploadedPhotos           GoatPhoto[]             @relation("PhotoUploadedBy")
+  recordedBreedings        BreedingRecord[]        @relation("BreedingRecordedBy")
+  pregnancyChecks          PregnancyRecord[]       @relation("PregnancyCheckedBy")
+  attendedBirths           BirthRecord[]           @relation("BirthAttendedBy")
+  healthRecords            HealthRecord[]          @relation("HealthRecordedBy")
+  administeredTreatments   TreatmentRecord[]       @relation("TreatmentAdministeredBy")
+  administeredVaccinations VaccinationRecord[]     @relation("VaccinationAdministeredBy")
+  administeredDewormings   DewormingRecord[]       @relation("DewormingAdministeredBy")
+  approvedVetProtocols     VeterinaryProtocol[]    @relation("ProtocolApprovedBy")
+  feedingRecords           FeedingRecord[]         @relation("FeedingRecordedBy")
+  weightRecords            WeightRecord[]          @relation("WeightRecordedBy")
+  deathRecords             DeathRecord[]           @relation("DeathRecordedBy")
+  financialTransactions    FinancialTransaction[]  @relation("FinanceRecordedBy")
+  assignedReminders        Reminder[]              @relation("ReminderAssignedTo")
+  createdReminders         Reminder[]              @relation("ReminderCreatedBy")
+  resolvedNotifications    FarmNotification[]      @relation("NotificationResolvedBy")
+  notificationReads        NotificationRead[]
+  notificationPreference   NotificationPreference?
+  sessions                 UserSession[]
+  auditLogs                AuditLog[]
+
+  @@index([role])
+  @@index([isActive])
+  @@map("users")
+}
+
+model UserSession {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenId    String    @unique
+  userAgent  String?
+  ipAddress  String?
+  expiresAt  DateTime
+  lastUsedAt DateTime  @default(now())
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("user_sessions")
+}
+
+model FarmSetting {
+  id               String   @id @default("primary")
+  farmName         String   @default("Agaro Highland Goat Farm")
+  farmNameAm       String   @default("የአጋሮ የፍየል እርባታ")
+  location         String   @default("Agaro, Jimma Zone, Oromia, Ethiopia")
+  timezone         String   @default("Africa/Addis_Ababa")
+  currency         String   @default("ETB")
+  weightUnit       String   @default("KG")
+  defaultLanguage  Language @default(EN)
+  gestationDays    Int      @default(150)
+  weaningAgeDays   Int      @default(90)
+  reminderLeadDays Int      @default(7)
+  updatedAt        DateTime @updatedAt
+
+  @@map("farm_settings")
+}
+
+model SyncQueueLog {
+  id            String              @id @default(cuid())
+  clientEventId String              @unique
+  deviceId      String
+  moduleName    String
+  entityType    String
+  action        String
+  payload       Json
+  status        SyncOperationStatus @default(PENDING)
+  errorMessage  String?
+  createdAt     DateTime            @default(now())
+  syncedAt      DateTime?
+
+  @@index([moduleName, status])
+  @@index([deviceId, createdAt])
+  @@map("sync_queue_logs")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, createdAt])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================================================
+// Core Herd & Pedigree Models
+// ============================================================================
+
+model Goat {
+  id                      String            @id @default(cuid())
+  name                    String?
+  tagNumber               String            @unique
+  primaryPhotoUrl         String?
+  sex                     GoatSex           @default(UNKNOWN)
+  breed                   String            @default("Unknown")
+  dateOfBirth             DateTime?         @db.Date
+  isBirthDateEstimated    Boolean           @default(false)
+  acquisitionDate         DateTime?         @db.Date
+  acquisitionSource       AcquisitionSource @default(BORN_ON_FARM)
+  acquisitionSourceDetail String?
+  acquisitionPriceEtb     Decimal?          @db.Decimal(12, 2)
+  estimatedValueEtb       Decimal?          @db.Decimal(12, 2)
+  initialWeightKg         Decimal?          @db.Decimal(6, 2)
+  status                  GoatStatus        @default(ACTIVE)
+  penName                 String?
+  motherId                String?
+  fatherId                String?
+  fosterMotherId          String?
+  soldAt                  DateTime?         @db.Date
+  deceasedAt              DateTime?         @db.Date
+  notes                   String?
+  createdAt               DateTime          @default(now())
+  updatedAt               DateTime          @updatedAt
+
+  // Self-referencing family relationships (nullable for unknown parents; Restrict prevents deleting parent goats)
+  mother            Goat?  @relation("GoatMother", fields: [motherId], references: [id], onDelete: Restrict)
+  maternalOffspring Goat[] @relation("GoatMother")
+  father            Goat?  @relation("GoatFather", fields: [fatherId], references: [id], onDelete: Restrict)
+  paternalOffspring Goat[] @relation("GoatFather")
+  fosterMother      Goat?  @relation("GoatFosterMother", fields: [fosterMotherId], references: [id], onDelete: Restrict)
+  fosteredKids      Goat[] @relation("GoatFosterMother")
+
+  // Related domain tables
+  photos                GoatPhoto[]            @relation("GoatPhotos")
+  doeBreedings          BreedingRecord[]       @relation("BreedingDoe")
+  sireBreedings         BreedingRecord[]       @relation("BreedingSire")
+  pregnancyRecords      PregnancyRecord[]      @relation("GoatPregnancies")
+  maternalBirths        BirthRecord[]          @relation("BirthMother")
+  paternalBirths        BirthRecord[]          @relation("BirthFather")
+  originKidRecord       KidRecord?             @relation("KidGoat")
+  fosteredKidRecords    KidRecord[]            @relation("KidFosterMother")
+  healthRecords         HealthRecord[]
+  treatments            TreatmentRecord[]
+  vaccinations          VaccinationRecord[]
+  dewormings            DewormingRecord[]
+  feedingRecords        FeedingRecord[]
+  weightRecords         WeightRecord[]
+  deathRecord           DeathRecord?
+  financialTransactions FinancialTransaction[]
+  reminders             Reminder[]
+  notifications         FarmNotification[]
+
+  @@index([status])
+  @@index([sex])
+  @@index([breed])
+  @@index([penName])
+  @@index([motherId])
+  @@index([fatherId])
+  @@index([fosterMotherId])
+  @@index([dateOfBirth])
+  @@index([createdAt])
+  @@map("goats")
+}
+
+model GoatIdSequence {
+  id        String   @id @default("GOAT")
+  prefix    String   @default("GOAT")
+  lastValue Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@map("goat_id_sequences")
+}
+
+model GoatPhoto {
+  id           String    @id @default(cuid())
+  goatId       String
+  goat         Goat      @relation("GoatPhotos", fields: [goatId], references: [id], onDelete: Restrict)
+  photoUrl     String
+  storageKey   String?
+  caption      String?
+  isPrimary    Boolean   @default(false)
+  takenAt      DateTime?
+  uploadedById String?
+  uploadedBy   User?     @relation("PhotoUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([goatId, isPrimary])
+  @@index([goatId, createdAt])
+  @@map("goat_photos")
+}
+
+// ============================================================================
+// Reproduction & Kidding Lifecycle
+// ============================================================================
+
+model BreedingRecord {
+  id                       String          @id @default(cuid())
+  doeId                    String
+  doe                      Goat            @relation("BreedingDoe", fields: [doeId], references: [id], onDelete: Restrict)
+  sireId                   String?
+  sire                     Goat?           @relation("BreedingSire", fields: [sireId], references: [id], onDelete: Restrict)
+  sireExternalInfo         String?
+  breedingMethod           BreedingMethod  @default(NATURAL)
+  breedingDate             DateTime        @db.Date
+  breedingEndDate          DateTime?       @db.Date
+  heatObservedAt           DateTime?
+  expectedCheckDate        DateTime?       @db.Date
+  expectedDueDate          DateTime?       @db.Date
+  outcome                  BreedingOutcome @default(PENDING)
+  inbreedingRiskLevel      String?
+  inbreedingWarningSummary String?
+  riskAcknowledged         Boolean         @default(false)
+  riskOverrideReason       String?
+  recordedById             String?
+  recordedBy               User?           @relation("BreedingRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  notes                    String?
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
+
+  pregnancyRecords PregnancyRecord[]
+  birthRecords     BirthRecord[]
+
+  @@index([doeId, breedingDate])
+  @@index([sireId, breedingDate])
+  @@index([outcome, expectedDueDate])
+  @@map("breeding_records")
+}
+
+model PregnancyRecord {
+  id                    String               @id @default(cuid())
+  goatId                String
+  goat                  Goat                 @relation("GoatPregnancies", fields: [goatId], references: [id], onDelete: Restrict)
+  breedingRecordId      String?
+  breedingRecord        BreedingRecord?      @relation(fields: [breedingRecordId], references: [id], onDelete: SetNull)
+  checkDate             DateTime             @db.Date
+  confirmationMethod    PregnancyCheckMethod @default(OBSERVATION)
+  status                PregnancyStatus      @default(SUSPECTED)
+  estimatedFetusCount   Int?
+  expectedKiddingDate   DateTime?            @db.Date
+  isVetExam             Boolean              @default(false)
+  examinerName          String?
+  complicationsObserved Boolean              @default(false)
+  complicationNotes     String?
+  dueDateAdjustedReason String?
+  vetAdjustedAt         DateTime?
+  checkedById           String?
+  checkedBy             User?                @relation("PregnancyCheckedBy", fields: [checkedById], references: [id], onDelete: SetNull)
+  notes                 String?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  birthRecord BirthRecord?
+
+  @@index([goatId, checkDate])
+  @@index([status, expectedKiddingDate])
+  @@index([breedingRecordId])
+  @@index([complicationsObserved])
+  @@map("pregnancy_records")
+}
+
+model BirthRecord {
+  id                          String           @id @default(cuid())
+  motherId                    String
+  mother                      Goat             @relation("BirthMother", fields: [motherId], references: [id], onDelete: Restrict)
+  fatherId                    String?
+  father                      Goat?            @relation("BirthFather", fields: [fatherId], references: [id], onDelete: Restrict)
+  breedingRecordId            String?
+  breedingRecord              BreedingRecord?  @relation(fields: [breedingRecordId], references: [id], onDelete: SetNull)
+  pregnancyRecordId           String?          @unique
+  pregnancyRecord             PregnancyRecord? @relation(fields: [pregnancyRecordId], references: [id], onDelete: SetNull)
+  kiddingDate                 DateTime         @db.Date
+  kiddingTime                 String?
+  birthType                   BirthType        @default(SINGLE)
+  deliveryType                DeliveryType     @default(NORMAL)
+  assistanceProvided          String?
+  vetInvolved                 Boolean          @default(false)
+  vetName                     String?
+  motherCondition             String           @default("GOOD")
+  motherPostDeliveryCheckDone Boolean          @default(false)
+  motherInsufficientMilk      Boolean          @default(false)
+  postDeliveryNotes           String?
+  totalKidsBorn               Int
+  liveKidsCount               Int
+  stillbornCount              Int              @default(0)
+  attendedById                String?
+  attendedBy                  User?            @relation("BirthAttendedBy", fields: [attendedById], references: [id], onDelete: SetNull)
+  complications               String?
+  notes                       String?
+  createdAt                   DateTime         @default(now())
+  updatedAt                   DateTime         @updatedAt
+
+  kids KidRecord[]
+
+  @@index([motherId, kiddingDate])
+  @@index([fatherId, kiddingDate])
+  @@index([kiddingDate])
+  @@index([motherInsufficientMilk])
+  @@map("birth_records")
+}
+
+model KidRecord {
+  id                 String         @id @default(cuid())
+  birthRecordId      String
+  birthRecord        BirthRecord    @relation(fields: [birthRecordId], references: [id], onDelete: Restrict)
+  kidTagNumber       String         @unique
+  kidGoatId          String?        @unique
+  kidGoat            Goat?          @relation("KidGoat", fields: [kidGoatId], references: [id], onDelete: Restrict)
+  fosterMotherId     String?
+  fosterMother       Goat?          @relation("KidFosterMother", fields: [fosterMotherId], references: [id], onDelete: SetNull)
+  temporaryName      String?
+  photoUrl           String?
+  sex                GoatSex        @default(UNKNOWN)
+  birthWeightKg      Decimal?       @db.Decimal(5, 2)
+  birthStatus        KidBirthStatus @default(ALIVE)
+  healthCondition    String         @default("HEALTHY")
+  requiresMonitoring Boolean        @default(false)
+  monitoringNotes    String?
+  nursingStatus      String         @default("NURSING_MOTHER")
+  colostrumGiven     Boolean        @default(false)
+  weaningDate        DateTime?      @db.Date
+  weaningWeightKg    Decimal?       @db.Decimal(6, 2)
+  notes              String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  @@index([birthRecordId])
+  @@index([birthStatus])
+  @@index([fosterMotherId])
+  @@index([requiresMonitoring])
+  @@map("kid_records")
+}
+
+// ============================================================================
+// Veterinary Health, Protocols, Treatments, Vaccinations & Deworming
+// ============================================================================
+
+model VeterinaryProtocol {
+  id                    String              @id @default(cuid())
+  name                  String
+  category              String // TREATMENT | VACCINATION | DEWORMING
+  diseaseTarget         String
+  medicationName        String
+  activeIngredient      String?
+  approvedDosageSpec    String
+  defaultRoute          AdministrationRoute @default(INTRAMUSCULAR)
+  standardDurationDays  Int?
+  defaultWithdrawalDays Int?
+  scheduleIntervalDays  Int?
+  approvedByVetId       String?
+  approvedByVet         User?               @relation("ProtocolApprovedBy", fields: [approvedByVetId], references: [id], onDelete: SetNull)
+  approvedByVetName     String
+  isApproved            Boolean             @default(true)
+  isActive              Boolean             @default(true)
+  notes                 String?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  treatments   TreatmentRecord[]
+  vaccinations VaccinationRecord[]
+  dewormings   DewormingRecord[]
+
+  @@index([category, isActive])
+  @@index([diseaseTarget])
+  @@map("veterinary_protocols")
+}
+
+model HealthRecord {
+  id                   String           @id @default(cuid())
+  goatId               String
+  goat                 Goat             @relation(fields: [goatId], references: [id], onDelete: Restrict)
+  parentHealthRecordId String?
+  parentHealthRecord   HealthRecord?    @relation("HealthFollowUp", fields: [parentHealthRecordId], references: [id], onDelete: SetNull)
+  followUpExams        HealthRecord[]   @relation("HealthFollowUp")
+  examinationType      String           @default("INITIAL")
+  recordedAt           DateTime         @default(now())
+  symptomSummary       String
+  diagnosis            String?
+  severity             HealthSeverity   @default(MODERATE)
+  temperatureC         Decimal?         @db.Decimal(4, 1)
+  quarantineRequired   Boolean          @default(false)
+  status               HealthCaseStatus @default(OPEN)
+  treatmentOutcome     String?
+  followUpDate         DateTime?        @db.Date
+  followUpCompleted    Boolean          @default(false)
+  followUpNotes        String?
+  isVetExam            Boolean          @default(false)
+  examinerName         String?
+  resolvedAt           DateTime?
+  recordedById         String?
+  recordedBy           User?            @relation("HealthRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  notes                String?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  treatments TreatmentRecord[]
+
+  @@index([goatId, recordedAt])
+  @@index([status, severity])
+  @@index([followUpDate, followUpCompleted])
+  @@map("health_records")
+}
+
+model TreatmentRecord {
+  id                  String              @id @default(cuid())
+  goatId              String
+  goat                Goat                @relation(fields: [goatId], references: [id], onDelete: Restrict)
+  healthRecordId      String?
+  healthRecord        HealthRecord?       @relation(fields: [healthRecordId], references: [id], onDelete: SetNull)
+  protocolId          String?
+  protocol            VeterinaryProtocol? @relation(fields: [protocolId], references: [id], onDelete: SetNull)
+  medicationName      String
+  activeIngredient    String?
+  dosage              String
+  route               AdministrationRoute @default(INTRAMUSCULAR)
+  frequency           String?
+  durationDays        Int?
+  startDate           DateTime            @db.Date
+  endDate             DateTime?           @db.Date
+  withdrawalDays      Int?
+  withdrawalUntil     DateTime?           @db.Date
+  outcome             String              @default("ONGOING")
+  prescribedByVetName String?
+  followUpDate        DateTime?           @db.Date
+  costEtb             Decimal?            @db.Decimal(12, 2)
+  administeredById    String?
+  administeredBy      User?               @relation("TreatmentAdministeredBy", fields: [administeredById], references: [id], onDelete: SetNull)
+  notes               String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  financialTransactions FinancialTransaction[]
+
+  @@index([goatId, startDate])
+  @@index([healthRecordId])
+  @@index([protocolId])
+  @@index([withdrawalUntil])
+  @@map("treatments")
+}
+
+model VaccinationRecord {
+  id                 String              @id @default(cuid())
+  goatId             String
+  goat               Goat                @relation(fields: [goatId], references: [id], onDelete: Restrict)
+  protocolId         String?
+  protocol           VeterinaryProtocol? @relation(fields: [protocolId], references: [id], onDelete: SetNull)
+  vaccineName        String
+  diseaseTarget      String
+  batchNumber        String?
+  manufacturer       String?
+  dosage             String?
+  administeredDate   DateTime            @db.Date
+  nextDueDate        DateTime?           @db.Date
+  campaignName       String?
+  costEtb            Decimal?            @db.Decimal(12, 2)
+  administeredById   String?
+  administeredBy     User?               @relation("VaccinationAdministeredBy", fields: [administeredById], references: [id], onDelete: SetNull)
+  administeredByName String?
+  notes              String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  financialTransactions FinancialTransaction[]
+
+  @@index([goatId, administeredDate])
+  @@index([nextDueDate])
+  @@index([diseaseTarget])
+  @@index([protocolId])
+  @@map("vaccinations")
+}
+
+model DewormingRecord {
+  id                 String              @id @default(cuid())
+  goatId             String
+  goat               Goat                @relation(fields: [goatId], references: [id], onDelete: Restrict)
+  protocolId         String?
+  protocol           VeterinaryProtocol? @relation(fields: [protocolId], references: [id], onDelete: SetNull)
+  productName        String
+  activeIngredient   String?
+  parasiteTarget     String?
+  dosage             String
+  famachaScore       Int?
+  bodyConditionScore Decimal?            @db.Decimal(3, 1)
+  administeredDate   DateTime            @db.Date
+  nextDueDate        DateTime?           @db.Date
+  costEtb            Decimal?            @db.Decimal(12, 2)
+  administeredById   String?
+  administeredBy     User?               @relation("DewormingAdministeredBy", fields: [administeredById], references: [id], onDelete: SetNull)
+  administeredByName String?
+  notes              String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  financialTransactions FinancialTransaction[]
+
+  @@index([goatId, administeredDate])
+  @@index([nextDueDate])
+  @@index([protocolId])
+  @@map("dewormings")
+}
+
+// ============================================================================
+// Nutrition, Growth & Mortality
+// ============================================================================
+
+model FeedingRecord {
+  id              String   @id @default(cuid())
+  goatId          String?
+  goat            Goat?    @relation(fields: [goatId], references: [id], onDelete: Restrict)
+  penGroup        String?
+  feedingDate     DateTime @db.Date
+  feedType        String
+  forageSource    String?
+  concentrateType String?
+  quantity        Decimal? @db.Decimal(10, 2)
+  unit            String   @default("KG")
+  quantityKg      Decimal  @db.Decimal(8, 2)
+  unitCostEtb     Decimal? @db.Decimal(10, 2)
+  totalCostEtb    Decimal? @db.Decimal(12, 2)
+  recordedById    String?
+  recordedBy      User?    @relation("FeedingRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  financialTransactions FinancialTransaction[]
+
+  @@index([feedingDate])
+  @@index([goatId, feedingDate])
+  @@index([penGroup, feedingDate])
+  @@map("feeding_records")
+}
+
+model WeightRecord {
+  id                  String       @id @default(cuid())
+  goatId              String
+  goat                Goat         @relation(fields: [goatId], references: [id], onDelete: Restrict)
+  measuredAt          DateTime     @db.Date
+  weightKg            Decimal      @db.Decimal(6, 2)
+  bodyConditionScore  Decimal?     @db.Decimal(3, 1)
+  measurementMethod   WeightMethod @default(DIGITAL_SCALE)
+  measurementSchedule String       @default("ROUTINE")
+  recordedById        String?
+  recordedBy          User?        @relation("WeightRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  notes               String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@index([goatId, measuredAt])
+  @@index([measuredAt])
+  @@map("weight_records")
+}
+
+model DeathRecord {
+  id                String             @id @default(cuid())
+  goatId            String             @unique
+  goat              Goat               @relation(fields: [goatId], references: [id], onDelete: Restrict)
+  deathDate         DateTime           @db.Date
+  causeCategory     DeathCauseCategory @default(UNKNOWN)
+  causeDetail       String?
+  necropsyPerformed Boolean            @default(false)
+  necropsyFindings  String?
+  disposalMethod    String?
+  estimatedLossEtb  Decimal?           @db.Decimal(12, 2)
+  recordedById      String?
+  recordedBy        User?              @relation("DeathRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  notes             String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([deathDate])
+  @@index([causeCategory])
+  @@map("death_records")
+}
+
+// ============================================================================
+// Finance & Farm Operational Reminders
+// ============================================================================
+
+model FinancialTransaction {
+  id                String                  @id @default(cuid())
+  transactionDate   DateTime                @db.Date
+  type              TransactionType
+  category          TransactionCategory
+  classification    FinancialClassification @default(CASH_EXPENSE)
+  amountEtb         Decimal                 @db.Decimal(14, 2)
+  currency          String                  @default("ETB")
+  paymentMethod     PaymentMethod           @default(CASH)
+  referenceNumber   String?
+  counterparty      String?
+  goatId            String?
+  goat              Goat?                   @relation(fields: [goatId], references: [id], onDelete: Restrict)
+  treatmentId       String?                 @unique
+  treatment         TreatmentRecord?        @relation(fields: [treatmentId], references: [id], onDelete: SetNull)
+  vaccinationId     String?                 @unique
+  vaccination       VaccinationRecord?      @relation(fields: [vaccinationId], references: [id], onDelete: SetNull)
+  dewormingId       String?                 @unique
+  deworming         DewormingRecord?        @relation(fields: [dewormingId], references: [id], onDelete: SetNull)
+  feedingRecordId   String?                 @unique
+  feedingRecord     FeedingRecord?          @relation(fields: [feedingRecordId], references: [id], onDelete: SetNull)
+  recordedById      String?
+  recordedBy        User?                   @relation("FinanceRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  description       String
+  notes             String?
+  receiptUrl        String?
+  receiptStorageKey String?
+  receiptFileName   String?
+  receiptMimeType   String?
+  idempotencyKey    String?                 @unique
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  @@index([transactionDate, type])
+  @@index([category, transactionDate])
+  @@index([classification, transactionDate])
+  @@index([goatId])
+  @@map("financial_transactions")
+}
+
+model Reminder {
+  id             String           @id @default(cuid())
+  title          String
+  titleAm        String?
+  description    String?
+  category       ReminderCategory @default(GENERAL)
+  priority       ReminderPriority @default(MEDIUM)
+  dueDate        DateTime         @db.Date
+  status         ReminderStatus   @default(PENDING)
+  completedAt    DateTime?
+  goatId         String?
+  goat           Goat?            @relation(fields: [goatId], references: [id], onDelete: Restrict)
+  assignedToId   String?
+  assignedTo     User?            @relation("ReminderAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdById    String?
+  createdBy      User?            @relation("ReminderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  sourceTable    String?
+  sourceRecordId String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([status, dueDate])
+  @@index([assignedToId, status])
+  @@index([goatId, status])
+  @@index([category, dueDate])
+  @@map("reminders")
+}
+
+model FarmNotification {
+  id              String                @id @default(cuid())
+  alertKey        String                @unique
+  alertType       NotificationAlertType
+  priority        ReminderPriority      @default(MEDIUM)
+  status          NotificationStatus    @default(ACTIVE)
+  title           String
+  titleAm         String?
+  message         String
+  messageAm       String?
+  goatId          String?
+  goat            Goat?                 @relation(fields: [goatId], references: [id], onDelete: Restrict)
+  sourceTable     String?
+  sourceRecordId  String?
+  dueDate         DateTime?             @db.Date
+  lastTriggeredAt DateTime              @default(now())
+  resolvedAt      DateTime?
+  resolvedById    String?
+  resolvedBy      User?                 @relation("NotificationResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolutionNotes String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  reads NotificationRead[]
+
+  @@index([status, priority, lastTriggeredAt])
+  @@index([alertType, status])
+  @@index([goatId, status])
+  @@map("farm_notifications")
+}
+
+model NotificationRead {
+  id             String           @id @default(cuid())
+  notificationId String
+  notification   FarmNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt         DateTime         @default(now())
+
+  @@unique([notificationId, userId])
+  @@index([userId, readAt])
+  @@map("notification_reads")
+}
+
+model NotificationPreference {
+  id                            String           @id @default(cuid())
+  userId                        String           @unique
+  user                          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  showOnDashboard               Boolean          @default(true)
+  minPriority                   ReminderPriority @default(LOW)
+  deliveryLeadDays              Int              @default(14)
+  vaccinationLeadDays           Int              @default(7)
+  dewormingLeadDays             Int              @default(7)
+  healthExamLeadDays            Int              @default(7)
+  enableExpectedDelivery        Boolean          @default(true)
+  enableUpcomingVaccination     Boolean          @default(true)
+  enableUpcomingDeworming       Boolean          @default(true)
+  enableScheduledHealthExam     Boolean          @default(true)
+  enableMissedTreatmentFollowup Boolean          @default(true)
+  enableUnusualWeightLoss       Boolean          @default(true)
+  enableSickGoat                Boolean          @default(true)
+  enablePregnancyComplication   Boolean          @default(true)
+  enableNewbornMonitoring       Boolean          @default(true)
+  updatedAt                     DateTime         @updatedAt
+
+  @@map("notification_preferences")
+}
