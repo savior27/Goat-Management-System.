@@ -667,6 +667,9 @@ export const prismaGoatsService: GoatServiceDeps = {
       });
 
       return mapGoatRowToSummary(created);
+       }, {
+      maxWait: 10000,
+      timeout: 30000,
     });
   },
 
