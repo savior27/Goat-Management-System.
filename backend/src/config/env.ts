@@ -33,13 +33,7 @@ const envSchema = z.object({
         message: 'Production CORS_ORIGIN must contain only explicit public origins',
       });
     }
-    if (config.UPLOAD_STORAGE !== 'r2') {
-      context.addIssue({
-        code: 'custom',
-        path: ['UPLOAD_STORAGE'],
-        message: 'Production deployments require persistent R2 object storage',
-      });
-    }
+   
   }
 
   if (config.UPLOAD_STORAGE === 'r2') {
