@@ -114,7 +114,6 @@ export const createGoatSchema = z.object({
   status: z
     .enum([
       'ACTIVE',
-      'PREGNANT',
       'LACTATING',
       'SICK',
       'QUARANTINE',
@@ -154,7 +153,6 @@ export const updateGoatSchema = z.object({
   status: z
     .enum([
       'ACTIVE',
-      'PREGNANT',
       'LACTATING',
       'SICK',
       'QUARANTINE',
