@@ -8,11 +8,22 @@ import {
   S3Client,
   S3ServiceException,
 } from '@aws-sdk/client-s3';
+import { v2 as cloudinary } from 'cloudinary';
 import { env } from '../config/env.js';
 import { badRequest } from './appError.js';
 
 const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads');
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+if (env.UPLOAD_STORAGE === 'cloudinary') {
+  cloudinary.config({
+    cloud_name: env.CLOUDINARY_CLOUD_NAME,
+    api_key: env.CLOUDINARY_API_KEY,
+    api_secret: env.CLOUDINARY_API_SECRET,
+    secure: true,
+  });
+}
+
 const r2Client =
   env.UPLOAD_STORAGE === 'r2'
     ? new S3Client({
@@ -49,13 +60,17 @@ const EXT_TO_MIME: Record<string, string> = {
 
 function hasValidMagicBytes(buf: Buffer, ext: string): boolean {
   if (buf.length < 5) return false;
+
   if (ext === 'pdf') {
     return buf.subarray(0, 5).toString('ascii') === '%PDF-';
   }
+
   if (buf.length < 12) return false;
+
   if (ext === 'jpg') {
     return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
   }
+
   if (ext === 'png') {
     return (
       buf[0] === 0x89 &&
@@ -64,17 +79,20 @@ function hasValidMagicBytes(buf: Buffer, ext: string): boolean {
       buf[3] === 0x47
     );
   }
+
   if (ext === 'webp') {
     return (
       buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
       buf.subarray(8, 12).toString('ascii') === 'WEBP'
     );
   }
+
   return false;
 }
 
 function getSafeStorageKey(key: string): string | null {
   const normalized = path.posix.normalize(key.replace(/\\/g, '/'));
+
   if (
     !normalized ||
     normalized === '.' ||
@@ -84,7 +102,44 @@ function getSafeStorageKey(key: string): string | null {
   ) {
     return null;
   }
+
   return normalized;
+}
+
+async function uploadToCloudinary(
+  buffer: Buffer,
+  folder: string,
+  resourceType: 'image' | 'raw',
+  publicId: string
+): Promise<{ secureUrl: string; publicId: string }> {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder,
+        public_id: publicId,
+        resource_type: resourceType,
+        overwrite: false,
+      },
+      (error, result) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+
+        if (!result) {
+          reject(new Error('Cloudinary returned no upload result'));
+          return;
+        }
+
+        resolve({
+          secureUrl: result.secure_url,
+          publicId: result.public_id,
+        });
+      }
+    );
+
+    stream.end(buffer);
+  });
 }
 
 async function storeUpload(
@@ -105,12 +160,13 @@ async function storeUpload(
   }
 
   const fullFilePath = path.join(UPLOADS_ROOT, ...storageKey.split('/'));
+
   await mkdir(path.dirname(fullFilePath), { recursive: true });
   await writeFile(fullFilePath, buffer);
 }
 
 /**
- * Validates a base64 receipt image or PDF data URL, writes it under uploads/receipts/<YYYY-MM>, and returns URL & metadata.
+ * Saves a receipt image or PDF and returns its URL and metadata.
  */
 export async function saveReceiptDataUrl(
   dataUrl: string,
@@ -125,6 +181,7 @@ export async function saveReceiptDataUrl(
     /^data:(image\/(?:jpeg|jpg|png|webp)|application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/i.exec(
       dataUrl.trim()
     );
+
   if (!match) {
     throw badRequest(
       'Unsupported receipt format. Please upload a JPEG, PNG, WebP image, or PDF document.'
@@ -133,6 +190,7 @@ export async function saveReceiptDataUrl(
 
   const mime = match[1].toLowerCase();
   const ext = RECEIPT_MIME_TO_EXT[mime];
+
   if (!ext) {
     throw badRequest('Unsupported receipt MIME type');
   }
@@ -152,23 +210,51 @@ export async function saveReceiptDataUrl(
 
   const monthFolder = new Date().toISOString().slice(0, 7);
   const fileName = `${randomUUID()}.${ext}`;
-  const relativePath = path.posix.join('receipts', monthFolder, fileName);
-  await storeUpload(relativePath, buffer, mime);
+
+  let receiptUrl: string;
+  let storageKey: string;
+
+  if (env.UPLOAD_STORAGE === 'cloudinary') {
+    const resourceType = ext === 'pdf' ? 'raw' : 'image';
+
+    const uploaded = await uploadToCloudinary(
+      buffer,
+      `agfms/receipts/${monthFolder}`,
+      resourceType,
+      fileName
+    );
+
+    receiptUrl = uploaded.secureUrl;
+    storageKey = `cloudinary:${resourceType}:${uploaded.publicId}`;
+  } else {
+    const relativePath = path.posix.join(
+      'receipts',
+      monthFolder,
+      fileName
+    );
+
+    await storeUpload(relativePath, buffer, mime);
+
+    receiptUrl = `/uploads/${relativePath}`;
+    storageKey = relativePath;
+  }
 
   const safeDisplayName = originalFileName
-    ? path.basename(originalFileName).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120)
+    ? path.basename(originalFileName)
+        .replace(/[^a-zA-Z0-9._-]/g, '_')
+        .slice(0, 120)
     : `receipt.${ext}`;
 
   return {
-    receiptUrl: `/uploads/${relativePath}`,
-    storageKey: relativePath,
+    receiptUrl,
+    storageKey,
     fileName: safeDisplayName || `receipt.${ext}`,
     mimeType: mime === 'image/jpg' ? 'image/jpeg' : mime,
   };
 }
 
 /**
- * Validates a base64 data URL image, writes it under uploads/goats/<safeFolder>, and returns public URL + storageKey.
+ * Saves a goat photo and returns its public URL and storage key.
  */
 export async function saveGoatPhotoDataUrl(
   goatKey: string,
@@ -178,6 +264,7 @@ export async function saveGoatPhotoDataUrl(
     /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(
       dataUrl.trim()
     );
+
   if (!match) {
     throw badRequest(
       'Unsupported image format. Please upload a JPEG, PNG, or WebP image.'
@@ -186,6 +273,7 @@ export async function saveGoatPhotoDataUrl(
 
   const mime = match[1].toLowerCase();
   const ext = MIME_TO_EXT[mime];
+
   if (!ext) {
     throw badRequest('Unsupported image MIME type');
   }
@@ -204,12 +292,33 @@ export async function saveGoatPhotoDataUrl(
   }
 
   const safeFolder = goatKey.replace(/[^a-zA-Z0-9_-]/g, '');
+
   if (!safeFolder) {
     throw badRequest('Invalid goat folder key');
   }
 
   const fileName = `${randomUUID()}.${ext}`;
-  const relativePath = path.posix.join('goats', safeFolder, fileName);
+
+  if (env.UPLOAD_STORAGE === 'cloudinary') {
+    const uploaded = await uploadToCloudinary(
+      buffer,
+      `agfms/goats/${safeFolder}`,
+      'image',
+      fileName
+    );
+
+    return {
+      photoUrl: uploaded.secureUrl,
+      storageKey: `cloudinary:image:${uploaded.publicId}`,
+    };
+  }
+
+  const relativePath = path.posix.join(
+    'goats',
+    safeFolder,
+    fileName
+  );
+
   await storeUpload(relativePath, buffer, mime);
 
   return {
@@ -219,13 +328,32 @@ export async function saveGoatPhotoDataUrl(
 }
 
 /**
- * Safely deletes a previously stored upload file inside UPLOADS_ROOT when replaced or removed.
+ * Deletes a previously stored upload from Cloudinary, R2, or local storage.
  */
 export async function deleteStoredGoatPhoto(
   storageKey: string | null | undefined
 ): Promise<void> {
   if (!storageKey) return;
+
+  // Cloudinary files
+  const cloudinaryMatch =
+    /^cloudinary:(image|raw):(.+)$/.exec(storageKey);
+
+  if (cloudinaryMatch) {
+    const resourceType = cloudinaryMatch[1] as 'image' | 'raw';
+    const publicId = cloudinaryMatch[2];
+
+    await cloudinary.uploader.destroy(publicId, {
+      resource_type: resourceType,
+      invalidate: true,
+    });
+
+    return;
+  }
+
+  // Existing local or R2 files
   const safeKey = getSafeStorageKey(storageKey);
+
   if (!safeKey) return;
 
   if (r2Client) {
@@ -235,10 +363,12 @@ export async function deleteStoredGoatPhoto(
         Key: safeKey,
       })
     );
+
     return;
   }
 
   const resolved = path.resolve(UPLOADS_ROOT, ...safeKey.split('/'));
+
   try {
     await unlink(resolved);
   } catch (error) {
@@ -252,10 +382,14 @@ export async function deleteStoredGoatPhoto(
   }
 }
 
+/**
+ * Reads existing local or R2 uploads.
+ */
 export async function readStoredUpload(
   storageKey: string
 ): Promise<{ contentType: string; body: Buffer } | null> {
   const safeKey = getSafeStorageKey(storageKey);
+
   if (!safeKey) return null;
 
   if (r2Client) {
@@ -266,9 +400,11 @@ export async function readStoredUpload(
           Key: safeKey,
         })
       );
+
       if (!object.Body) {
         throw new Error('Stored upload response did not contain a file body');
       }
+
       return {
         contentType: object.ContentType ?? 'application/octet-stream',
         body: Buffer.from(await object.Body.transformToByteArray()),
@@ -280,12 +416,17 @@ export async function readStoredUpload(
       ) {
         return null;
       }
+
       throw error;
     }
   }
 
   const resolved = path.resolve(UPLOADS_ROOT, ...safeKey.split('/'));
-  if (!resolved.startsWith(`${UPLOADS_ROOT}${path.sep}`)) return null;
+
+  if (!resolved.startsWith(`${UPLOADS_ROOT}${path.sep}`)) {
+    return null;
+  }
+
   try {
     return {
       contentType:
@@ -301,6 +442,7 @@ export async function readStoredUpload(
     ) {
       return null;
     }
+
     throw error;
   }
 }
